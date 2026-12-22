@@ -313,15 +313,16 @@ page of its own. Both come from package.json and are read by
 `plugin.Window` ([`page.go`](../../internal/plugin/page.go)); neither
 starts a Bun host.
 
-- **Panels.** `magpie.panels: [{slot, file, title}]`, at most 8 a plugin
+- **Panels.** `magpie.panels: [{slot, file, title, providers}]`, at most 8 a plugin
   (`maxPanels`), each `slot` one of `plugin.PanelSlots`: `agents` (the end
   of the Agents page), `usage` (the end of Usage's Overview), `settings` (a
   Plugins tab in Settings, shown only while a panel is in it, in the tab
   strip and in the sidebar of a wide window) and `provider` (a provider's
   editor, told `{provider: {id, name}}`: a row of the form before
-  Advanced, the title in the names column; the panel lists the ids of the
-  providers its plugin gives, from `plugin.Listed()`, and shows only in
-  their editors, or in every saved provider's when the plugin gives none).
+  Advanced, the title in the names column; the panel lists the provider ids
+  named in `magpie.panels[].providers` when given, else the ids of the
+  providers its plugin gives from `plugin.Listed()`, and shows only in
+  their editors, or in every saved provider's when neither names any).
   `file` is an .html in
   the plugin's folder (`plugin.FileIn`). `GET /api/plugin-panels` lists an
   on plugin's panels in plugins.json order, each with a token of its own

@@ -67,11 +67,12 @@ type ServiceSpec struct {
 // PanelSpec is a panel a plugin adds to one of magpie's own pages: a
 // part of that page, drawn by the plugin's HTML in a frame of its own.
 type PanelSpec struct {
-	Slot   string // one of PanelSlots
-	Title  string // "" when it names none
-	Titles map[string]string
-	File   string // the panel's HTML, inside the plugin's folder
-	Dir    string // the folder the panel's files are served from: File's
+	Slot      string // one of PanelSlots
+	Title     string // "" when it names none
+	Titles    map[string]string
+	File      string   // the panel's HTML, inside the plugin's folder
+	Dir       string   // the folder the panel's files are served from: File's
+	Providers []string // optional provider ids (slot "provider" only): magpie.panels[].providers
 }
 
 // ActionSpec is an item a plugin adds to one of magpie's menus
@@ -137,9 +138,36 @@ func titles(raw json.RawMessage) map[string]string {
 // maxPanels is how many panels one plugin adds, at most.
 const maxPanels = 8
 
+// maxPanelProviders is how many provider ids one provider panel names, at most.
+const maxPanelProviders = 32
+
+// panelProviders are the provider ids a provider panel targets via
+// magpie.panels[].providers, trimmed and deduplicated, or nil: a value
+// that isn't an array of strings, or leaves none, falls back to the
+// plugin's own providers (or every provider when the plugin gives none).
+func panelProviders(raw json.RawMessage) []string {
+	var list []any
+	if json.Unmarshal(raw, &list) != nil {
+		return nil
+	}
+	var out []string
+	for _, x := range list {
+		v, _ := x.(string)
+		v = strings.TrimSpace(v)
+		if v == "" || len(v) > 64 || slices.Contains(out, v) {
+			continue
+		}
+		if len(out) == maxPanelProviders {
+			break
+		}
+		out = append(out, v)
+	}
+	return out
+}
+
 // Window is what a plugin at target adds to magpie's window, or nil when
 // it adds nothing: package.json's magpie.page {title, file, icon,
-// replaces, service}, magpie.panels [{slot, file, title}] and magpie.actions [{id,
+// replaces, service}, magpie.panels [{slot, file, title, providers}] and magpie.actions [{id,
 // menu, title}]. A file outside the
 // plugin's folder, or not .html, is no page or panel; a panel in a slot
 // magpie doesn't have is left out, and so is a replaces of a page that
@@ -160,6 +188,7 @@ func Window(target string) (w *WindowSpec, only bool) {
 		File      string          `json:"file"`
 		Icon      string          `json:"icon"`
 		Slot      string          `json:"slot"`
+		Providers json.RawMessage `json:"providers"`
 		Replaces  string          `json:"replaces"`
 		ID        string          `json:"id"`
 		Menu      string          `json:"menu"`
@@ -214,7 +243,11 @@ func Window(target string) (w *WindowSpec, only bool) {
 		if !ok || !slices.Contains(PanelSlots, slot) {
 			continue
 		}
-		w.Panels = append(w.Panels, PanelSpec{Slot: slot, Title: strings.TrimSpace(pn.Title), Titles: titles(pn.Titles), File: file, Dir: filepath.Dir(file)})
+		var provs []string
+		if slot == "provider" {
+			provs = panelProviders(pn.Providers)
+		}
+		w.Panels = append(w.Panels, PanelSpec{Slot: slot, Title: strings.TrimSpace(pn.Title), Titles: titles(pn.Titles), File: file, Dir: filepath.Dir(file), Providers: provs})
 	}
 	// an action opens the plugin's page, so a plugin with none has no
 	// action; an id given twice is the first's

@@ -118,11 +118,13 @@ type pluginPanel struct {
 	Titles map[string]string `json:"titles,omitempty"`
 	URL    string            `json:"url"`   // the panel, under pluginPagePrefix
 	Reads  []string          `json:"reads"` // what it may read, of plugin.PageReads
-	// Providers are, for a provider panel of a plugin that gives
-	// providers, the ids magpie knows them by: its panels are in their
-	// editors only. A plugin that gives none has its panels in every
-	// provider's editor. Marvis's first-line panel was in every provider's
-	// editor, Kimi's among them, and in none of Marvis's own (11-21).
+	// Providers are, for a provider panel, the ids magpie knows its
+	// editors by: magpie.panels[].providers when the manifest names any,
+	// else the providers its plugin gives. Its panels are in their
+	// editors only; when neither names any, the panel is in every
+	// provider's editor. Marvis's first-line panel was in every
+	// provider's editor, Kimi's among them, and in none of Marvis's own
+	// (11-21).
 	Providers []string `json:"providers,omitempty"`
 	token     string
 	dir       string
@@ -213,7 +215,11 @@ func windowParts() (pages []pluginPage, panels []pluginPanel) {
 				p.Title = cmp.Or(plugin.InstalledName(e.Spec), plugin.ShortName(name))
 			}
 			if p.Slot == "provider" {
-				p.Providers = providersOf(e.Spec)
+				if len(spec.Providers) > 0 {
+					p.Providers = spec.Providers
+				} else {
+					p.Providers = providersOf(e.Spec)
+				}
 			}
 			panels = append(panels, p)
 		}

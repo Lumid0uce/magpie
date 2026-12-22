@@ -209,3 +209,42 @@ func TestPluginProviderPanelsNameTheirProviders(t *testing.T) {
 		t.Errorf("a plugin with no providers: %s", w.Body)
 	}
 }
+
+// A provider panel whose package.json names magpie.panels[].providers is
+// scoped to those provider ids even when its plugin gives no provider of
+// its own (e.g. a panel for built-in codex), and overrides providersOf
+// when the plugin also gives providers. Non-provider slots ignore it.
+func TestPluginProviderPanelsExplicitProviders(t *testing.T) {
+	on, _, _, _ := panelPlugins(t)
+	pkg := `{"name":"codex-helper","version":"0.1.0","magpie":{"panels":[` +
+		`{"slot":"provider","title":"2FA","file":"ui/notes.html","providers":["codex"]},` +
+		`{"slot":"usage","title":"Usage","file":"ui/spend.html","providers":["codex"]}` +
+		`]}}`
+	if err := os.WriteFile(filepath.Join(on, "package.json"), []byte(pkg), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	plugin.UseCached([]plugin.Provider{})
+	t.Cleanup(func() { plugin.UseCached(nil) })
+	h := pageMux()
+	var panels []pluginPanel
+	w := do(h, httptest.NewRequest("GET", "/api/plugin-panels", nil))
+	if err := json.Unmarshal(w.Body.Bytes(), &panels); err != nil || len(panels) != 2 {
+		t.Fatalf("panels: %s %v", w.Body, err)
+	}
+	if !slices.Equal(panels[0].Providers, []string{"codex"}) {
+		t.Errorf("explicit provider panel: got %v, want [codex]", panels[0].Providers)
+	}
+	if panels[1].Providers != nil {
+		t.Errorf("usage panel: got %v, want nil", panels[1].Providers)
+	}
+	// explicit manifest list takes precedence over plugin's own listed providers
+	plugin.UseCached([]plugin.Provider{{ID: "marvis", Spec: on, Name: "Marvis"}})
+	panels = nil
+	w = do(h, httptest.NewRequest("GET", "/api/plugin-panels", nil))
+	if err := json.Unmarshal(w.Body.Bytes(), &panels); err != nil || len(panels) != 2 {
+		t.Fatalf("panels with cached provider: %s %v", w.Body, err)
+	}
+	if !slices.Equal(panels[0].Providers, []string{"codex"}) {
+		t.Errorf("explicit override: got %v, want [codex]", panels[0].Providers)
+	}
+}

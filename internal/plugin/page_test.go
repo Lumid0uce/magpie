@@ -150,6 +150,53 @@ func TestWindowPanels(t *testing.T) {
 	}
 }
 
+// A provider panel may name the provider ids whose editors it belongs in
+// (magpie.panels[].providers): trimmed, deduplicated, capped, and ignored
+// on other slots or when malformed so a panel isn't dropped for a bad list.
+func TestWindowPanelProviders(t *testing.T) {
+	d := t.TempDir()
+	if err := os.WriteFile(filepath.Join(d, "p.html"), []byte("<p>hi</p>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	write := func(pkg string) *WindowSpec {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(d, "package.json"), []byte(pkg), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		w, _ := Window(d)
+		if w == nil || len(w.Panels) == 0 {
+			t.Fatalf("pkg %s: %+v", pkg, w)
+		}
+		return w
+	}
+	w := write(`{"name":"p","magpie":{"panels":[
+		{"slot":"provider","file":"p.html","providers":[" codex ","","claude","codex",7,"openai"]},
+		{"slot":"usage","file":"p.html","providers":["codex"]}
+	]}}`)
+	if want := []string{"codex", "claude", "openai"}; !slices.Equal(w.Panels[0].Providers, want) {
+		t.Errorf("provider panel providers %v, want %v", w.Panels[0].Providers, want)
+	}
+	if w.Panels[1].Providers != nil {
+		t.Errorf("usage panel providers %v, want nil", w.Panels[1].Providers)
+	}
+	for _, bad := range []string{`"codex"`, `{}`, `null`, `[]`, `["   ", 42]`} {
+		w := write(`{"name":"p","magpie":{"panels":[{"slot":"provider","file":"p.html","providers":` + bad + `}]}}`)
+		if w.Panels[0].Providers != nil {
+			t.Errorf("providers %s: got %v, want nil", bad, w.Panels[0].Providers)
+		}
+	}
+	// capped at maxPanelProviders
+	many := `["p0"`
+	for i := 1; i < maxPanelProviders+5; i++ {
+		many += `,"p` + string(rune('a'+(i%26))) + string(rune('a'+((i/26)%26))) + `"`
+	}
+	many += `]`
+	w = write(`{"name":"p","magpie":{"panels":[{"slot":"provider","file":"p.html","providers":` + many + `}]}}`)
+	if len(w.Panels[0].Providers) != maxPanelProviders {
+		t.Errorf("got %d providers, want cap %d", len(w.Panels[0].Providers), maxPanelProviders)
+	}
+}
+
 // A page's and a panel's titles by language (magpie.page.titles) are kept
 // trimmed, without the empty ones; titles that aren't an object of strings
 // leave the page as it was, with its title.
