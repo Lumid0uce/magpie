@@ -4533,3 +4533,16 @@ Sessions and Usage › Requests ask the server for a picked label alone, the
 heatmap too, and a late answer of a label no longer picked isn't drawn. With
 no label there is no chip and no filter. Every language, Chromium and
 WebKit, 980 and 420 wide; `BROWSER` and `MAGPIE_ASSETS` as above.
+
+`provider-advanced-fold-kept.test.cjs` checks that a provider editor's Advanced
+fold remembers a manual open/close per saved provider across switching
+providers, reopening the editor and reloading the page, while still opening on
+its own the first time when a non-default setting (routing, proxy) is set,
+opening once for an explicit `openProvider(id, { advanced: true })` deep link
+without overwriting the saved choice, and falling back cleanly when
+`localStorage` is unreadable or malformed. Every language on Chromium and
+WebKit; `BROWSER` and `LANGS` narrow a run:
+
+```sh
+node --test internal/gui/tests/provider-advanced-fold-kept.test.cjs
+```

@@ -140,7 +140,37 @@ let draft = null; // the editor's working copy
 let naming = null; // the provider whose models' names and levels are open in its editor
 let advanced = null; // { of, open }: the editor's Advanced as it was opened or closed by hand, kept by
 // what the editor edits (editing), not its draft: a move to the plugin or a
-// refresh made under it starts a new draft, and the fold stays as left
+// refresh made under it starts a new draft, and the fold stays as left.
+// Manual choices on saved providers are also remembered across reopen/reload.
+const ADV_FOLD_KEY = "magpie.providerAdvanced";
+function readAdvancedFolds() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(ADV_FOLD_KEY) || "{}");
+    return raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+  } catch { return {}; }
+}
+function advancedFoldOf(of) {
+  if (typeof of !== "string" || !of) return undefined;
+  const v = readAdvancedFolds()[of];
+  return typeof v === "boolean" ? v : undefined;
+}
+function keepAdvancedFold(of, open) {
+  if (typeof of !== "string" || !of) return;
+  try {
+    const m = readAdvancedFolds();
+    m[of] = !!open;
+    localStorage.setItem(ADV_FOLD_KEY, JSON.stringify(m));
+  } catch {}
+}
+function dropAdvancedFold(of) {
+  if (typeof of !== "string" || !of) return;
+  try {
+    const m = readAdvancedFolds();
+    if (!(of in m)) return;
+    delete m[of];
+    localStorage.setItem(ADV_FOLD_KEY, JSON.stringify(m));
+  } catch {}
+}
 let adding = false; // the preset sheet is open
 // the partners counted as shown since the sheet opened: once an opening,
 // however often it is drawn (countPartner)
@@ -7957,7 +7987,7 @@ const leaveDraft = async () => !providerDirty() || await confirmDiscard();
 async function cancelEdit(keep) {
   if ((providerDirty() || ((importing || importingApps) && modalFormDirty())) && !(await confirmDiscard())) return false;
   if (keep !== true) dropSigningIn(editing);
-  editing = null; draft = null; acctModels = null; importing = null; importingApps = null; renderProviders();
+  editing = null; draft = null; advanced = null; acctModels = null; importing = null; importingApps = null; renderProviders();
   return true;
 }
 // leaveDirty: typed input a reload of the page would lose
@@ -9996,14 +10026,25 @@ function drawEditor(p, presetID) {
   };
 
   const of = editing;
-  const [adv, advIn] = advFold({ cls: "advanced", editor: true, open: advanced && advanced.of === editing ? advanced.open : advancedSet(draft, p) || ((custom || p?.balanceQuery) && !!(draft.balanceURL || "").trim()), keep: (open) => { advanced = { of, open }; } });
+  const savedAdv = advancedFoldOf(of);
+  const manualAdv = () => (advanced && advanced.of === of) || advancedFoldOf(of) !== undefined;
+  const [adv, advIn] = advFold({
+    cls: "advanced",
+    editor: true,
+    open: advanced && advanced.of === editing
+      ? advanced.open
+      : savedAdv !== undefined
+        ? savedAdv
+        : advancedSet(draft, p) || ((custom || p?.balanceQuery) && !!(draft.balanceURL || "").trim()),
+    keep: (open) => { advanced = { of, open }; keepAdvancedFold(of, open); },
+  });
   // a plugin's panels for this provider (magpie.panels' provider), told
   // which: rows of the form, before Advanced
   const panels = p && magpie.slot?.("provider", { provider: { id: p.id, name: p.name || p.id } }) || "";
   // Routing, Rate limited and Stays: changed by few, so under Advanced, at
   // its top, and opening it when one isn't its default (the owner, 11-12)
   const routingAdvanced = (p) => {
-    if (!(advanced && advanced.of === editing) && ((draft.routing ?? p.routing) || (draft.affinity ?? p.affinity) || (draft.sink ?? p.sink))) adv.open = true;
+    if (!manualAdv() && ((draft.routing ?? p.routing) || (draft.affinity ?? p.affinity) || (draft.sink ?? p.sink))) adv.open = true;
     return renderRouting(p);
   };
 
@@ -10055,7 +10096,7 @@ function drawEditor(p, presetID) {
     // the subscription's own warm-up, check-in and resets first
     // and Advanced opened when one is on, as for Routing: the user who set
     // a warm-up finds it where it went (ChrisYagao on X: "我的预热去哪里了")
-    if (subOf(a.agent)) advIn.append(...provPrefsField(a.agent, () => !(advanced && advanced.of === of) && provPrefsOn(a.agent) && (adv.open = true)));
+    if (subOf(a.agent)) advIn.append(...provPrefsField(a.agent, () => !manualAdv() && provPrefsOn(a.agent) && (adv.open = true)));
     // the Codex client, from Agents › Codex too, which gateway mode has not
     if (a.agent === "codex") {
       const box = el("div", "codex-client"), draw = () => box.replaceChildren(codexMenuBtn(CODEX_CLIENTS, "Codex client", "codexClient", "client"));
@@ -15673,9 +15714,11 @@ async function providerAction(action, body, okMsg, base = "provider/") {
     providers = await api(base + action, body);
     // a saved one's models are seen: none of them new once saved (modelsSeen)
     if (action === "save") self.seeModels?.((providers.providers || []).filter((x) => x.id === body.id), true);
+    if (action === "remove") dropAdvancedFold(was);
     dropSigningIn(was); // saved or removed, the editor takes its sign-in with it
     editing = null;
     draft = null;
+    advanced = null;
     importing = null;
     adding = false;
     presetQuery = "";
